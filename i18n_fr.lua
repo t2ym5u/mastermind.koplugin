@@ -16,4 +16,7 @@ return {
     ["Deduce the secret code from black and white peg feedback."] = { fr = "Déduisez le code secret grâce aux indices de pions noirs et blancs.", es = "Deduce el código secreto a partir de las fichas negras y blancas.", de = "Errate den geheimen Code anhand der schwarzen und weißen Stifte." },
     ["Mastermind"] = { fr = "Mastermind", es = "Mastermind", de = "Mastermind" },
     ["Mastermind v1.0.0"] = { fr = "Mastermind v1.0.0", es = "Mastermind v1.0.0", de = "Mastermind v1.0.0" },
+    ["No feedback yet: try %1."]          = { fr = "Pas encore de retour : essayez %1.", es = "Aún no hay respuesta: prueba %1.", de = "Noch keine Rückmeldung: versuche %1." },
+    ["Only one code fits: %1."]           = { fr = "Un seul code possible : %1.", es = "Solo un código encaja: %1.", de = "Nur ein Code passt: %1." },
+    ["%1 codes still fit, %2 among them."] = { fr = "%1 codes encore possibles, dont %2.", es = "Aún encajan %1 códigos, entre ellos %2.", de = "%1 Codes passen noch, darunter %2." },
 }

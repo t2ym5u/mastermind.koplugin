@@ -2,6 +2,8 @@
 -- MastermindBoard — game logic for Mastermind
 -- ---------------------------------------------------------------------------
 
+local DailySeed = require("daily_seed")
+
 local MastermindBoard = {}
 MastermindBoard.__index = MastermindBoard
 
@@ -45,6 +47,8 @@ function MastermindBoard:new(opts)
     o.current  = {}
     o.solved   = false
     o.failed   = false
+    o.daily    = nil   -- DailySeed.today() of a Daily Challenge code
+    o.hints_used = 0
     for i = 1, o.code_len do o.current[i] = 0 end
     return o
 end
@@ -54,6 +58,8 @@ function MastermindBoard:newGame()
     self.feedback = {}
     self.solved   = false
     self.failed   = false
+    self.daily    = nil
+    self.hints_used = 0
     self.current  = {}
     for i = 1, self.code_len do self.current[i] = 0 end
 
@@ -74,6 +80,18 @@ function MastermindBoard:newGame()
         end
     end
     self.secret = secret
+end
+
+-- The Daily Challenge: the same code for everyone today, always in the
+-- classic setting (4 pegs, 6 symbols, repeats allowed, 10 rows), whatever
+-- the player's own settings. `day` is DailySeed.today()'s value; the code
+-- is drawn from math.random under the day's seed (DailySeed.run).
+MastermindBoard.DAILY = { code_len = 4, num_symbols = 6, max_attempts = 10, allow_duplicates = true }
+
+function MastermindBoard:newDailyGame()
+    for k, v in pairs(MastermindBoard.DAILY) do self[k] = v end
+    DailySeed.run("mastermind", function() self:newGame() end)
+    self.daily = DailySeed.today()
 end
 
 function MastermindBoard:setSlot(pos, symbol)
@@ -118,6 +136,123 @@ function MastermindBoard:submitGuess()
     return true, result
 end
 
+-- ---------------------------------------------------------------------------
+-- Hint: the codes that still fit every guess and its feedback
+-- ---------------------------------------------------------------------------
+
+-- Calls visit(code) for every code (repeats allowed or not, as the game is
+-- set) that would have given exactly the feedback received for every guess
+-- so far; stops early when visit returns true. Depth-first over positions,
+-- pruned on each guess's black and total (black + white) counts, so a
+-- couple of guesses cut the 8^5 worst case down to a few hundred leaves.
+function MastermindBoard:forEachConsistent(visit)
+    local n, k = self.code_len, self.num_symbols
+    local guesses, feedback = self.guesses, self.feedback
+    local G = #guesses
+    -- Per guess: blacks so far, colour overlap so far, and how many of each
+    -- symbol the guess holds / the partial code has used against it.
+    local blacks, overlap, gcount, used = {}, {}, {}, {}
+    for g = 1, G do
+        blacks[g], overlap[g], used[g] = 0, 0, {}
+        local cnt = {}
+        for i = 1, n do
+            local s = guesses[g][i]
+            cnt[s] = (cnt[s] or 0) + 1
+        end
+        gcount[g] = cnt
+    end
+    local code, taken = {}, {}
+    local stop = false
+    local function place(pos)
+        if pos > n then
+            local copy = {}
+            for i = 1, n do copy[i] = code[i] end
+            if visit(copy) then stop = true end
+            return
+        end
+        local left = n - pos   -- positions still free after this one
+        for s = 1, k do
+            if self.allow_duplicates or not taken[s] then
+                local ok = true
+                for g = 1, G do
+                    local b = blacks[g] + (guesses[g][pos] == s and 1 or 0)
+                    local u = used[g][s] or 0
+                    local o = overlap[g] + ((u < (gcount[g][s] or 0)) and 1 or 0)
+                    local fb = feedback[g]
+                    local total = fb.blacks + fb.whites
+                    if b > fb.blacks or b + left < fb.blacks
+                            or o > total or o + left < total then
+                        ok = false
+                        break
+                    end
+                end
+                if ok then
+                    code[pos] = s
+                    taken[s] = true
+                    local saved_b, saved_o = {}, {}
+                    for g = 1, G do
+                        saved_b[g], saved_o[g] = blacks[g], overlap[g]
+                        if guesses[g][pos] == s then blacks[g] = blacks[g] + 1 end
+                        local u = used[g][s] or 0
+                        if u < (gcount[g][s] or 0) then overlap[g] = overlap[g] + 1 end
+                        used[g][s] = u + 1
+                    end
+                    place(pos + 1)
+                    for g = 1, G do
+                        blacks[g], overlap[g] = saved_b[g], saved_o[g]
+                        used[g][s] = used[g][s] - 1
+                    end
+                    taken[s] = nil
+                    if stop then return end
+                end
+            end
+        end
+    end
+    place(1)
+end
+
+-- What the Hint button suggests: { code = {...}, count = n } where `code`
+-- fits every feedback received so far and `count` is how many codes still
+-- do (the secret among them, so never 0 while the game goes on). Before
+-- the first guess every code fits: the suggestion is then the classic
+-- opening (two symbols, half and half; all different without repeats),
+-- with count = nil. Nil once the game is over.
+function MastermindBoard:findHint()
+    if self:isGameOver() or not self.secret then return nil end
+    local n = self.code_len
+    if #self.guesses == 0 then
+        local code = {}
+        for i = 1, n do
+            if self.allow_duplicates then
+                code[i] = (i <= math.ceil(n / 2)) and 1 or 2
+            else
+                code[i] = i
+            end
+        end
+        return { code = code }
+    end
+    local list = {}
+    self:forEachConsistent(function(code) list[#list + 1] = code end)
+    if #list == 0 then return nil end
+    -- Any of them is a sound next guess; a random one, so asking twice can
+    -- show another way to go.
+    return { code = list[math.random(#list)], count = #list }
+end
+
+-- Puts the hint's code in the row being typed (not submitted) and counts
+-- the hint. Returns the hint, or nil.
+function MastermindBoard:applyHint()
+    local hint = self:findHint()
+    if not hint then return nil end
+    for i = 1, self.code_len do self.current[i] = hint.code[i] end
+    self.hints_used = (self.hints_used or 0) + 1
+    return hint
+end
+
+function MastermindBoard:getHintsUsed()
+    return self.hints_used or 0
+end
+
 function MastermindBoard:isGameOver()
     return self.solved or self.failed
 end
@@ -154,6 +289,8 @@ function MastermindBoard:serialize()
         current          = current_copy,
         solved           = self.solved,
         failed           = self.failed,
+        daily            = self.daily,
+        hints_used       = self.hints_used,
     }
 end
 
@@ -172,6 +309,8 @@ function MastermindBoard:load(data)
     self.solved   = data.solved   or false
     self.failed   = data.failed   or false
     self.current  = data.current  or {}
+    self.daily    = tonumber(data.daily)
+    self.hints_used = tonumber(data.hints_used) or 0
     for i = 1, self.code_len do
         if not self.current[i] then self.current[i] = 0 end
     end

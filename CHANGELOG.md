@@ -6,6 +6,26 @@ Reconstructed from this repository's git history: each release lists the
 feature and fix commits it carried. Version bumps, screenshot additions
 and CI syncs are left out.
 
+## [1.3.0] - 2026-12-09
+
+### Added
+- Records (menu → Records): codes cracked, the streak of days with at least
+  one, and the best streak.
+- Daily Challenge (menu → Daily Challenge, and in the Dashboard's daily
+  rotation): the same code for everyone today, in the classic setting (4
+  pegs, 6 symbols, repeats allowed, 10 rows). Cracking it ticks the
+  Dashboard's tile and counts for its streak. Today's challenge resumes
+  where it was, even after another game was started in between.
+- Hint: fills the current row with a code that fits every feedback so far
+  (not submitted) and says how many codes still fit. A code cracked with a
+  hint does not count in the records.
+
+### Changed
+- Picks up game-common 1.24.0: the shared Display setting (larger text,
+  thicker grid lines, landscape controls on the left), Records and Daily
+  Challenge solves, board zoom where cells are small.
+
+
 ## [1.2.13] - 2026-12-09
 
 ### Changed

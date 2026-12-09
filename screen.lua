@@ -18,6 +18,8 @@ local VerticalSpan   = require("ui/widget/verticalspan")
 local _              = require("i18n")
 local T              = require("ffi/util").template
 
+local DailySeed          = require("daily_seed")
+local PuzzleStats        = require("puzzle_stats")
 local ScreenBase         = require("screen_base")
 local SettingsDialog     = require("settings_dialog")
 
@@ -43,6 +45,10 @@ Tap a slot in the current row to select it (heavy outline), then tap a number be
 
 Use the feedback to narrow down the code.
 You have a limited number of guesses to find the exact code.
+
+Hint fills the current row with a code that fits every feedback so far (not submitted) and says how many codes still fit. A code cracked with a hint does not count in the records.
+
+Daily Challenge: the same code for everyone today, with 4 pegs, 6 symbols, repeats allowed and 10 rows.
 ]])
 
 local GAME_RULES_FR = [[
@@ -58,6 +64,10 @@ Appuyez sur une case de la ligne en cours pour la sélectionner (contour épais)
 
 Utilisez le retour pour affiner vos propositions.
 Vous avez un nombre limité d'essais pour trouver le code exact.
+
+Astuce remplit la ligne en cours avec un code compatible avec tous les retours obtenus (sans le valider) et indique combien de codes restent possibles. Un code trouvé avec une astuce ne compte pas dans les records.
+
+Défi du jour : le même code pour tout le monde aujourd'hui, avec 4 pions, 6 symboles, répétitions permises et 10 lignes.
 ]]
 
 local MastermindScreen = ScreenBase:extend{}
@@ -85,6 +95,15 @@ function MastermindScreen:serializeState()
     return self.board:serialize()
 end
 
+-- Saves the game. A Daily Challenge is also kept apart ("daily_state"), so
+-- that starting another game and coming back to today's challenge resumes
+-- it instead of dealing it again.
+function MastermindScreen:_save()
+    local data = self.board:serialize()
+    self.plugin:saveState(data)
+    if self.board.daily then self.plugin:saveSetting("daily_state", data) end
+end
+
 -- ---------------------------------------------------------------------------
 -- Layout
 -- ---------------------------------------------------------------------------
@@ -96,6 +115,7 @@ function MastermindScreen:buildLayout()
     local title_bar = self:buildTitleBar(_("Mastermind"), function()
         return {
             { text = _("New game"), callback = function() self:onNewGame() end },
+            self:makeDailyButtonConfig(),
             { text = _("Settings"), callback = function() self:openSettings() end },
             self:makeRulesButtonConfig(GAME_RULES_EN, GAME_RULES_FR),
         }
@@ -118,6 +138,7 @@ function MastermindScreen:buildLayout()
         self:buildActionBar({
             { text = _("Submit"), callback = function() self:onSubmit() end },
             { text = _("Clear"),  callback = function() self:onClear() end },
+            { text = _("Hint"),   callback = function() self:onHint() end },
         }),
     }
 
@@ -181,7 +202,7 @@ function MastermindScreen:onSymbolSelected(sym)
     end
     self.selected_slot = next_slot
 
-    self.plugin:saveState(self.board:serialize())
+    self:_save()
     self.board_widget:refresh()
     self:updateStatus()
 end
@@ -199,9 +220,62 @@ function MastermindScreen:onNewGame()
     board.allow_duplicates = self.plugin:getSetting("allow_duplicates", true)
     board:newGame()
     self.selected_slot = 1
-    self.plugin:saveState(board:serialize())
+    self:_save()
     self:buildLayout()
     UIManager:setDirty(self, function() return "ui", self.dimen end)
+end
+
+-- Today's code (MastermindBoard:newDailyGame). Today's challenge already
+-- played -- on screen, or put aside by a game started since -- is resumed
+-- where it was, never dealt again.
+function MastermindScreen:onDailyGame()
+    self:cancelScheduled()
+    local today = DailySeed.today()
+    local board = self.board
+    if board.daily ~= today then
+        self:newPuzzle()  -- records: another puzzle than the one on screen
+        local saved = self.plugin:getSetting("daily_state")
+        if not (type(saved) == "table" and tonumber(saved.daily) == today and board:load(saved)) then
+            board:newDailyGame()
+        end
+        self:_save()
+    end
+    self.selected_slot = 1
+    self:buildLayout()
+    UIManager:setDirty(self, function() return "ui", self.dimen end)
+end
+
+-- Hint: the current row gets a code that fits every feedback so far, not
+-- submitted (MastermindBoard:findHint). The code cracked afterwards is
+-- assisted: it does not count in the records.
+function MastermindScreen:onHint()
+    if self.board:isGameOver() then return end
+    local hint = self.board:applyHint()
+    if not hint then return end
+    self:markAssisted()
+    self.selected_slot = 1
+    self:_save()
+    self.board_widget:refresh()
+    local code = table.concat(hint.code, " ")
+    if not hint.count then
+        self:updateStatus(T(_("No feedback yet: try %1."), code))
+    elseif hint.count == 1 then
+        self:updateStatus(T(_("Only one code fits: %1."), code))
+    else
+        self:updateStatus(T(_("%1 codes still fit, %2 among them."), hint.count, code))
+    end
+end
+
+-- Records (game-common's puzzle_stats.lua): codes cracked without a hint
+-- (out of rows is not one) and the streak of days with one; a Daily
+-- Challenge cracked is reported to the Dashboard. No clock: counts only.
+function MastermindScreen:solveRecord()
+    local b = self.board
+    if not b.solved then return nil end
+    return {
+        assisted = (b.hints_used or 0) > 0,
+        daily    = b.daily and PuzzleStats.dayOfSeed(b.daily) or false,
+    }
 end
 
 -- Solved or out of rows.
@@ -218,7 +292,7 @@ function MastermindScreen:onSubmit()
         return
     end
     self.selected_slot = 1
-    self.plugin:saveState(self.board:serialize())
+    self:_save()
     self.board_widget:refresh()
     self:updateStatus()
     self:refreshActionBar()
@@ -242,7 +316,7 @@ end
 function MastermindScreen:onClear()
     self.board:clearCurrent()
     self.selected_slot = 1
-    self.plugin:saveState(self.board:serialize())
+    self:_save()
     self.board_widget:refresh()
     self:updateStatus()
 end
@@ -330,11 +404,18 @@ function MastermindScreen:updateStatus(message)
         status = T(_("Game over. Secret was: %1"), table.concat(parts, " "))
     else
         -- The selected slot is outlined on the board, so it isn't repeated here.
+        -- The Daily Challenge always has the classic setting: its name
+        -- says more than the code length and symbol count.
         local b = self.board
-        status = self:joinStatus(
-            T(_("Code: %1"), b.code_len),
-            T(_("Symbols: %1"), b.num_symbols),
-            T(_("Attempt: %1/%2"), b:getAttempts() + 1, b.max_attempts))
+        local attempt = T(_("Attempt: %1/%2"), b:getAttempts() + 1, b.max_attempts)
+        if b.daily then
+            status = self:joinStatus(_("Daily Challenge"), attempt)
+        else
+            status = self:joinStatus(
+                T(_("Code: %1"), b.code_len),
+                T(_("Symbols: %1"), b.num_symbols),
+                attempt)
+        end
     end
     ScreenBase.updateStatus(self, status)
 end
