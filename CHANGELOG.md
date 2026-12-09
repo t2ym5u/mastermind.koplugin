@@ -6,6 +6,19 @@ Reconstructed from this repository's git history: each release lists the
 feature and fix commits it carried. Version bumps, screenshot additions
 and CI syncs are left out.
 
+## [1.3.2] - 2026-12-09
+
+### Fixed
+- Thick grid lines (Display setting): the active row's slots kept the same
+  border as the other rows (6 px each on a Kobo Aura). They are now 2 px
+  heavier (8 px), as they are 1 px heavier with thin lines, and the
+  selected slot stays heavier still. Thin grid lines draw exactly as before.
+
+### Changed
+- Picks up game-common 1.26.0: sub-second timers, board-zoom drags
+  that add up.
+
+
 ## [1.3.1] - 2026-12-09
 
 ### Changed

@@ -150,13 +150,17 @@ function MastermindBoardWidget:paintTo(bb, x, y)
             -- Slot border (rounded via single-pixel border rect)
             local border = math.max(1, math.floor(slot_w * 0.06))
             if i == active_row then
-                border = math.max(2, border + 1)
                 -- The slot the next number goes into: a much heavier outline,
                 -- so the selection is visible on the board itself.
                 if self.getSelectedSlot and self.getSelectedSlot() == j then
-                    border = math.max(4, border * 3)
+                    border = math.max(4, math.max(2, border + 1) * 3)
                 else
-                    border = lw(border)
+                    -- The active row's slots: a line thicker than the other
+                    -- rows' (lw(1) more: 1 px, 2 with thick lines), so that
+                    -- it still stands out with thick lines (lw(border + 1)
+                    -- was as thick as lw(border) there), and thinner than
+                    -- the selected slot's.
+                    border = math.max(2, lw(border) + lw(1))
                 end
             else
                 border = lw(border)
