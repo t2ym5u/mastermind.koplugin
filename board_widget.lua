@@ -109,6 +109,9 @@ function MastermindBoardWidget:paintTo(bb, x, y)
 
     local active_row = #board.guesses + 1
     if board:isGameOver() then active_row = nil end
+    -- Display setting: thick grid lines (game_display.lua, loaded by the screen).
+    local lw   = require("game_display").lineWidth
+    local thin = lw(1)
 
     for i = 1, max_attempts do
         local ry = y + (i - 1) * row_h
@@ -152,7 +155,11 @@ function MastermindBoardWidget:paintTo(bb, x, y)
                 -- so the selection is visible on the board itself.
                 if self.getSelectedSlot and self.getSelectedSlot() == j then
                     border = math.max(4, border * 3)
+                else
+                    border = lw(border)
                 end
+            else
+                border = lw(border)
             end
             -- Draw border as four lines
             bb:paintRect(inner_x, inner_y,              inner_w, border, Blitbuffer.COLOR_BLACK)
@@ -193,24 +200,24 @@ function MastermindBoardWidget:paintTo(bb, x, y)
         end
 
         -- Row separator line
-        local line_y = ry + row_h - 1
-        bb:paintRect(x, line_y, self.size_w, 1, Blitbuffer.COLOR_GRAY_9)
+        local line_y = ry + row_h - thin
+        bb:paintRect(x, line_y, self.size_w, thin, Blitbuffer.COLOR_GRAY_9)
     end
 
     -- Outer border
-    bb:paintRect(x, y, self.size_w, 1, Blitbuffer.COLOR_BLACK)
-    bb:paintRect(x, y + self.size_h - 1, self.size_w, 1, Blitbuffer.COLOR_BLACK)
-    bb:paintRect(x, y, 1, self.size_h, Blitbuffer.COLOR_BLACK)
-    bb:paintRect(x + self.size_w - 1, y, 1, self.size_h, Blitbuffer.COLOR_BLACK)
+    bb:paintRect(x, y, self.size_w, thin, Blitbuffer.COLOR_BLACK)
+    bb:paintRect(x, y + self.size_h - thin, self.size_w, thin, Blitbuffer.COLOR_BLACK)
+    bb:paintRect(x, y, thin, self.size_h, Blitbuffer.COLOR_BLACK)
+    bb:paintRect(x + self.size_w - thin, y, thin, self.size_h, Blitbuffer.COLOR_BLACK)
 
     -- Vertical separator between slots area and peg area
     local vx = x + code_len * slot_w
-    bb:paintRect(vx, y, 1, self.size_h, Blitbuffer.COLOR_BLACK)
+    bb:paintRect(vx, y, thin, self.size_h, Blitbuffer.COLOR_BLACK)
 
     -- Active row indicator: bold left border strip
     if active_row and active_row <= max_attempts then
         local ary = y + (active_row - 1) * row_h
-        bb:paintRect(x, ary, 3, row_h, Blitbuffer.COLOR_BLACK)
+        bb:paintRect(x, ary, lw(3), row_h, Blitbuffer.COLOR_BLACK)
     end
 end
 
